@@ -4,7 +4,7 @@
   <a href="https://docs.rs/gateryx"><img alt="docs.rs page" src="https://docs.rs/gateryx/badge.svg"></img></a>
 </h2>
 
-<img src="https://raw.githubusercontent.com/eva-ics/gateryx/main/gateryx-logo.png"
+<img src="gateryx-logo.png"
 width="100" />
 
 [Gateryx](https://www.bohemia-automation.com/software/gateryx/) is a Web
@@ -46,3 +46,13 @@ AI coding policy
 ================
 
 See [AICODE.md](AICODE.md).
+
+## About the authors
+
+[Velor Technologies](https://velortechnologies.com/) is a Texas-based
+engineering company specialising in IoT, robotics and AI.
+
+We build systems for power plants, factories and urban infrastructure.
+Our largest deployments connect over a million sensors and controlled
+devices, and that number keeps growing.
+

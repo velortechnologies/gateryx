@@ -19,6 +19,20 @@ use std::path::{Path, PathBuf};
 
 const SERVER_TOML: &str = "/etc/gateryx/config.toml";
 
+fn format_local_time(ts: Timestamp) -> Result<String> {
+    let dt = i64::try_from(ts.as_secs())
+        .ok()
+        .and_then(|secs| jiff::Timestamp::from_second(secs).ok())
+        .ok_or_else(|| Error::failed("Invalid timestamp"))?;
+    let local = dt.to_zoned_datetime(jiff::tz::TimeZone::system());
+    let format = if local.offset() == jiff::tz::Offset::UTC {
+        "%Y-%m-%dT%H:%M:%SZ"
+    } else {
+        "%Y-%m-%dT%H:%M:%S%:z"
+    };
+    Ok(local.strftime(format).to_string())
+}
+
 #[derive(Parser)]
 struct Args {
     #[clap(short = 'c', long, default_value = "/etc/gateryx/client.toml")]
@@ -434,14 +448,8 @@ async fn main() -> Result<()> {
                         if user.active == 0 { "" } else { "Y" },
                         user.kind,
                         user.groups.join(","),
-                        user.created
-                            .try_into_datetime_local()
-                            .unwrap()
-                            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                        user.last_login
-                            .try_into_datetime_local()
-                            .unwrap()
-                            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                        format_local_time(user.created)?,
+                        format_local_time(user.last_login)?,
                     ]);
                 }
                 table.printstd();
@@ -498,10 +506,7 @@ async fn main() -> Result<()> {
                     let json = serde_json::to_string_pretty(&ti)?;
                     println!("{}", json);
                 } else {
-                    let exp_str = Timestamp::from_secs(ti.exp)
-                        .try_into_datetime_local()
-                        .map_err(|e| Error::failed(format!("Invalid expiration time: {}", e)))?
-                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+                    let exp_str = format_local_time(Timestamp::from_secs(ti.exp))?;
                     println!("Token");
                     println!("-------------------------------");
                     println!("{}", ti.token);
@@ -513,4 +518,23 @@ async fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn cli_timestamp_uses_local_offset_and_whole_seconds() {
+    let ts = Timestamp::from_nanos(1_700_000_000_123_456_789);
+    let text = format_local_time(ts).unwrap();
+    let instant = jiff::Timestamp::from_second(1_700_000_000).unwrap();
+    assert_eq!(text.parse::<jiff::Timestamp>().unwrap(), instant);
+    let offset = jiff::tz::TimeZone::system().to_offset(instant);
+    if offset == jiff::tz::Offset::UTC {
+        assert!(text.ends_with('Z'));
+    } else {
+        let secs = offset.seconds();
+        let sign = if secs < 0 { '-' } else { '+' };
+        let minutes = secs.unsigned_abs() / 60;
+        let suffix = format!("{sign}{:02}:{:02}", minutes / 60, minutes % 60);
+        assert!(text.ends_with(&suffix), "{text} should end in {suffix}");
+    }
 }

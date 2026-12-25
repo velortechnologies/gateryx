@@ -1,10 +1,10 @@
 [package]
 name = "gateryx"
-version = "0.1.8"
+version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
-authors = ["Serhij S. <div@altertech.com>"]
-repository = "https://github.com/eva-ics/gateryx"
+authors = ["Serhij S. <s@g5.is>"]
+repository = "https://github.com/velortechnologies/gateryx"
 description = "Secure HTTP gateway for IoT and Industrial applications"
 readme = "README.md"
 keywords = ["iot", "gateway", "http", "security", "industrial"]
@@ -26,19 +26,18 @@ required-features = ["admin-cli"]
 [dependencies]
 async-channel = "2.5.0"
 async-trait = "0.1.89"
-atomic-timer = "0.3.0"
+atomic-timer = "0.4.0"
 base64 = "0.22.1"
 bcrypt = "0.17.1"
-bma-ts = { version = "0.2.5", features = ["sqlx", "serde", "chrono"] }
+bma-ts = { version = "0.3.0", features = ["sqlx", "serde", "rosetta"] }
 brotli = "8.0.2"
 busrt = { version = "0.5.8", features = ["broker", "ipc", "rpc"] }
 captcha = { version = "1.0.0", git = "https://github.com/divi255/captcha", default-features = false, optional = true }
-chrono = "0.4.42"
 clap = { version = "4.5.48", features = ["derive"], optional = true }
 colored = { version = "3.0.0", optional = true }
 env_logger = "0.11.8"
 eva-common = "0.4.10"
-eva-sdk = { version = "0.4.4", features = ["fips"] }
+eva-sdk = { version = "0.4.8", features = ["fips"] }
 fork = "0.4.0"
 fs-err = { version = "3.1.3" }
 futures = "0.3.31"
@@ -46,8 +45,8 @@ http = "1.3.1"
 http-body-util = "0.1.3"
 httpdate = "1.0.3"
 httpsig-hyper = "0.0.26"
-humantime = "2.3.0"
 hyper = { version = "1.8.1", features = ["http1", "http2", "server", "client"] }
+jiff = "1.1.1"
 hyper-rustls = { version = "0.27.7", features = ["http2"] }
 hyper-staticfile = "0.10.1"
 hyper-tungstenite = { version = "0.19.0" }
@@ -71,7 +70,7 @@ rcgen = { version = "0.14.6", features = ["zeroize"] }
 reqwest = { version = "0.12.24", features = ["json"], optional = true }
 rmp-serde = "1.3.1"
 rpassword = "7.4.0"
-rustls = { version = "0.23.37", features = ["ring"] }
+rustls = { version = "0.23.37", features = ["aws_lc_rs"] }
 serde = { version = "1.0.224", features = ["derive"] }
 serde_json = "1.0.145"
 sha2 = "0.10"
@@ -79,8 +78,7 @@ simple-pool = "0.0.18"
 subtle = "2.5"
 socketpair = "0.19.8"
 sqlite = { version = "0.37.0", default-features = false }
-sqlx = { version = "0.8.6", features = ["runtime-tokio-rustls", "sqlite", "postgres"], default-features=false }
-sqlx-sqlite = { version = "0.8.6", features = ["bundled"] }
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-rustls-ring", "sqlite", "postgres"], default-features = false }
 strum = { version = "0.27.2", features = ["derive"] }
 thiserror = "2.0.16"
 tokio = { version = "1.48.0", features = ["full"] }
@@ -116,5 +114,3 @@ strip = true
 [patch.crates-io]
 # RustCrypto upstream tag chacha20-v0.10.0; pinned to avoid the yanked crates.io source.
 chacha20 = { git = "https://github.com/RustCrypto/stream-ciphers.git", rev = "23f4f70aa6315207d1dc5b85de597091b92e420b" }
-
-sqlx-sqlite = { path = "vendor/sqlx-sqlite" }

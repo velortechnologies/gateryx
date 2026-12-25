@@ -361,9 +361,14 @@ pub async fn prepare_privileged(
         listeners.push(listener);
     }
     let timeout = Duration::from(config.server.timeout);
-    let tls_config = rustls::ClientConfig::builder()
-        .with_native_roots()?
-        .with_no_client_auth();
+    let tls_config = rustls::ClientConfig::builder_with_provider(
+        rustls::crypto::CryptoProvider::get_default()
+            .cloned()
+            .ok_or_else(|| Error::crypto("TLS provider not installed"))?,
+    )
+    .with_safe_default_protocol_versions()?
+    .with_native_roots()?
+    .with_no_client_auth();
     let dangerous_tls_config = if app_map.has_skip_remote_tls_verify().await {
         let mut dangerous_tls_config = tls_config.clone();
         dangerous_tls_config

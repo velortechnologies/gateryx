@@ -180,7 +180,7 @@ impl fmt::Display for SafeLogRecord {
             "{} - {} [{}] \"{} {} {}\" {} {} \"{}\" \"{}\"",
             self.ip,
             self.user.as_deref().unwrap_or("-"),
-            chrono::Local::now().format("%d/%b/%Y:%H:%M:%S %z"),
+            jiff::ZonedDateTime::now().strftime("%d/%b/%Y:%H:%M:%S %z"),
             self.method,
             url,
             self.version,

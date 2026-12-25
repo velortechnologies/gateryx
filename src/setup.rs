@@ -3,7 +3,6 @@ use std::{
     io::Write as _, net::IpAddr, os::unix::fs::OpenOptionsExt as _, path::Path, time::Duration,
 };
 
-use chrono::{Datelike as _, Utc};
 use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, SanType};
 
 use p256::{ecdsa::SigningKey, elliptic_curve::Generate as _};
@@ -69,13 +68,14 @@ pub fn generate_test_x509_pair(cert_path: &Path, key_path: &Path) -> Result<()> 
         SanType::IpAddress(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
     ];
 
-    let mut now = Utc::now();
-    now = now.checked_sub_days(chrono::Days::new(1)).unwrap_or(now);
-
+    let today = jiff::tz::TimeZone::UTC
+        .to_datetime(jiff::Timestamp::now())
+        .date();
+    let start = today.yesterday().map_err(Error::crypto)?;
     params.not_before = rcgen::date_time_ymd(
-        now.year(),
-        u8::try_from(now.month()).unwrap_or(1),
-        u8::try_from(now.day()).unwrap_or(1),
+        i32::from(start.year()),
+        u8::try_from(start.month()).map_err(Error::crypto)?,
+        u8::try_from(start.day()).map_err(Error::crypto)?,
     );
     params.not_after = params.not_before + Duration::from_hours(87_600); // 10 years
 

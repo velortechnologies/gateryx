@@ -888,12 +888,17 @@ pub async fn handle_listener(
         let mut tls_key_buf = tls.key_buf.lock();
         let key = PrivateKeyDer::from_pem_slice(&tls_key_buf)?;
         mem::take::<Zeroizing<Vec<u8>>>(&mut tls_key_buf);
-        let mut tls_config = tokio_rustls::rustls::ServerConfig::builder_with_protocol_versions(
+        let mut tls_config = rustls::ServerConfig::builder_with_provider(
+            rustls::crypto::CryptoProvider::get_default()
+                .cloned()
+                .ok_or_else(|| crate::Error::crypto("TLS provider not installed"))?,
+        )
+        .with_protocol_versions(
             &tls.protocols
                 .iter()
                 .map(|p| p.as_supported_rustls_version())
                 .collect::<Vec<&rustls::SupportedProtocolVersion>>(),
-        )
+        )?
         .with_no_client_auth()
         .with_single_cert(certs, key)?;
         match proto {

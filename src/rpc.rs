@@ -244,11 +244,15 @@ fn token_cookie_hmap(
     }
     match set_auth_cookie {
         SetAuthCookie::Trusted => {
-            if let Ok(exp_utc) = bma_ts::Timestamp::from_secs(exp + 86400).try_into_datetime_utc() {
+            if let Some(exp_utc) = exp
+                .checked_add(86400)
+                .and_then(|secs| i64::try_from(secs).ok())
+                .and_then(|secs| jiff::Timestamp::from_second(secs).ok())
+            {
                 write!(
                     cookie_str,
                     "; Expires={}",
-                    exp_utc.format("%a, %d %b %Y %H:%M:%S GMT")
+                    exp_utc.strftime(COOKIE_DATE_FORMAT)
                 )
                 .ok()?;
             }
@@ -670,4 +674,16 @@ pub(crate) async fn handle(
             Ok(response.into_hyper_resonse(None).await)
         }
     }
+}
+
+const COOKIE_DATE_FORMAT: &str = "%a, %d %b %Y %H:%M:%S GMT";
+
+#[cfg(test)]
+#[test]
+fn cookie_expiration_is_gmt() {
+    let epoch = jiff::Timestamp::from_second(0).unwrap();
+    assert_eq!(
+        epoch.strftime(COOKIE_DATE_FORMAT).to_string(),
+        "Thu, 01 Jan 1970 00:00:00 GMT"
+    );
 }

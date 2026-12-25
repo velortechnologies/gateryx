@@ -392,6 +392,70 @@ impl<'de> Deserialize<'de> for Numeric {
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct GDuration(Duration);
 
+// Configuration durations are elapsed time, not calendar arithmetic. Preserve
+// fixed units, including the distinction between minutes (m) and months (M).
+fn parse_duration(mut input: &str) -> std::result::Result<Duration, &'static str> {
+    const INVALID: &str = "Invalid duration";
+    const PARSER: jiff::fmt::friendly::SpanParser = jiff::fmt::friendly::SpanParser::new();
+    let mut total = Duration::ZERO;
+    input = input.trim();
+    if input.is_empty() {
+        return Err(INVALID);
+    }
+    while !input.is_empty() {
+        let n = input
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .ok_or(INVALID)?;
+        let (number, rest) = input.split_at(n);
+        let rest = rest.trim_start();
+        let end = rest
+            .find(|c: char| !c.is_alphabetic())
+            .unwrap_or(rest.len());
+        let (unit, tail) = rest.split_at(end);
+        if number.is_empty() || unit.is_empty() {
+            return Err(INVALID);
+        }
+        let seconds = match unit {
+            "days" | "day" | "d" => Some(86_400),
+            "weeks" | "week" | "wk" | "wks" | "w" => Some(604_800),
+            "months" | "month" | "M" => Some(2_630_016),
+            "years" | "year" | "yr" | "yrs" | "y" => Some(31_557_600),
+            _ => None,
+        };
+        let part = if let Some(scale) = seconds {
+            let (whole, fraction) = number.split_once('.').unwrap_or((number, "0"));
+            let whole = whole.parse::<u64>().map_err(|_| INVALID)?;
+            let numerator = fraction.parse::<u64>().map_err(|_| INVALID)?;
+            let divisor = 10_u64
+                .checked_pow(u32::try_from(fraction.len()).map_err(|_| INVALID)?)
+                .ok_or(INVALID)?;
+            let scaled = numerator.checked_mul(scale).ok_or(INVALID)?;
+            if scaled % divisor != 0 {
+                return Err(INVALID);
+            }
+            Duration::from_secs(
+                whole
+                    .checked_mul(scale)
+                    .and_then(|v| v.checked_add(scaled / divisor))
+                    .ok_or(INVALID)?,
+            )
+        } else {
+            let unit = match unit {
+                "nanos" | "nsec" => "ns",
+                "usec" | "µs" => "us",
+                "millis" | "msec" => "ms",
+                _ => unit,
+            };
+            PARSER
+                .parse_unsigned_duration(format!("{number}{unit}"))
+                .map_err(|_| INVALID)?
+        };
+        total = total.checked_add(part).ok_or(INVALID)?;
+        input = tail.trim_start();
+    }
+    Ok(total)
+}
+
 impl FromStr for GDuration {
     type Err = Error;
 
@@ -405,7 +469,7 @@ impl FromStr for GDuration {
             }
             return Ok(GDuration(Duration::from_secs_f64(fsecs)));
         }
-        let dur = humantime::parse_duration(s).map_err(Error::invalid_data)?;
+        let dur = parse_duration(s).map_err(Error::invalid_data)?;
         Ok(GDuration(dur))
     }
 }
@@ -447,7 +511,7 @@ impl<'de> Deserialize<'de> for GDuration {
                 Ok(GDuration(Duration::from_secs_f64(f)))
             }
             DurationVariant::Str(s) => {
-                let dur = humantime::parse_duration(&s).map_err(serde::de::Error::custom)?;
+                let dur = parse_duration(&s).map_err(serde::de::Error::custom)?;
                 Ok(GDuration(dur))
             }
         }
@@ -491,7 +555,37 @@ impl AllowRemoteAny {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_path, path_contains_traversal};
+    use super::{GDuration, normalize_path, path_contains_traversal};
+    use std::time::Duration;
+
+    #[test]
+    fn duration_config_and_cli_units() {
+        for (text, expected) in [
+            ("1h30m", Duration::from_mins(90)),
+            ("1m", Duration::from_mins(1)),
+            ("1M", Duration::from_secs(2_630_016)),
+            ("1 year", Duration::from_hours(8766)),
+            ("1w 1.5d 2 hours", Duration::from_hours(206)),
+            ("1.5s250ms", Duration::from_millis(1750)),
+            ("1min 2secs", Duration::from_secs(62)),
+            ("1nsec 1usec 1µs 1millis", Duration::from_nanos(1_002_001)),
+            ("0s", Duration::ZERO),
+        ] {
+            assert_eq!(text.parse::<GDuration>().unwrap().0, expected, "{text}");
+            let json = serde_json::json!(text);
+            assert_eq!(
+                serde_json::from_value::<GDuration>(json).unwrap().0,
+                expected
+            );
+        }
+        for text in ["", "-1s", "1.5.3s", "1bad", "18446744073709551615d"] {
+            assert!(text.parse::<GDuration>().is_err(), "{text}");
+        }
+        assert_eq!(
+            "1.25".parse::<GDuration>().unwrap().0,
+            Duration::from_millis(1250)
+        );
+    }
 
     #[test]
     fn normalize_path_root_and_simple() {

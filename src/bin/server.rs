@@ -126,7 +126,7 @@ fn main() -> Result<()> {
         info!("Configuration check passed");
         std::process::exit(0);
     }
-    CryptoProvider::install_default(rustls::crypto::ring::default_provider())
+    CryptoProvider::install_default(rustls::crypto::aws_lc_rs::default_provider())
         .expect("Failed to install default crypto provider");
     config.canonicalize_path(config_dir);
     if config.listener.is_empty() {
