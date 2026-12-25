@@ -27,7 +27,7 @@ done
 if (( ${#files[@]} )); then
     reprepro -b repo includedeb stable "${files[@]}"
     reprepro -b repo check stable
-    gpg --batch --verify repo/dists/stable/InRelease
+    gpg --batch --status-fd 1 --verify repo/dists/stable/InRelease | grep "VALIDSIG 5E2E91DEA52B6DECF930E4DCDC9FD3D6FA1CD4C1 "
     git add repo/db repo/dists repo/pool
     git commit -m "Release Gateryx $version for amd64 and arm64"
     git push origin main

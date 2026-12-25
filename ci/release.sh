@@ -39,6 +39,15 @@ build)
         (cd "$ui"; npm ci --include=dev --no-audit --no-fund; npm run build; test -s dist/index.html)
     done
     mkdir -p docker/_build
+    # AWS-LC runs Go on the build host. Debian splits its sources into /usr/share.
+    go version
+    g=$(go env GOROOT)
+    go_opts="-v $g:$g:ro -v $g/bin/go:/usr/local/bin/go:ro -e GOROOT=$g"
+    if [[ -L $g/src ]]; then
+        src=$(realpath "$g/src")
+        go_opts+=" -v $src:$src:ro"
+    fi
+    export CROSS_CONTAINER_OPTS="$go_opts"
     for arch in amd64 arm64; do
         case "$arch" in
             amd64) target=x86_64-unknown-linux-gnu ;;
