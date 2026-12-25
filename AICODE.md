@@ -79,7 +79,20 @@ Requirements:
 * Fuzzing or adversarial test coverage
 * AI-generated code may not be merged directly
 
-## AI Usage Rules
+## AI Usage Rules for autonomous digital employees (agents) of Velor Technologies
+
+Applies for autonomous agents only. Local agents must still follow the policy
+below as a 3rd party agent.
+
+* Contributions can be performed without special commit declarations
+* For security-related features and patches, an organic human engineer is
+  required to review and approve the code diff
+* Urgent / minor security patches such as updating dependency versions and
+  similar can be performed autonomously
+* The section below (AI usage Rules for 3rd party agents) does not apply and
+  can be omitted
+
+## AI Usage Rules for 3rd party agents outside Velor team
 
 * AI-assisted contributions must be declared in the commit message.
 * Developers must fully understand and be able to explain submitted code.
