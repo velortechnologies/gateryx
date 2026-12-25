@@ -39,22 +39,22 @@ build)
         (cd "$ui"; npm ci --include=dev --no-audit --no-fund; npm run build; test -s dist/index.html)
     done
     mkdir -p docker/_build
-    # AWS-LC runs Go on the build host. Debian splits its sources into /usr/share.
-    go version
-    g=$(go env GOROOT)
-    go_opts="-v $g:$g:ro -v $g/bin/go:/usr/local/bin/go:ro -e GOROOT=$g"
-    if [[ -L $g/src ]]; then
-        src=$(dirname "$(realpath "$g/src")")
-        go_opts+=" -v $src:$src:ro"
-    fi
-    export CROSS_CONTAINER_OPTS="$go_opts"
+    rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+    docker build -t gateryx-build:jammy - < ci/Dockerfile
+    mkdir -p target/jammy target/cargo-home
+    CARGO_HOME="$PWD/target/cargo-home" cargo fetch --locked
+    docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+        -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/build \
+        -v "$(rustc --print sysroot):/rust:ro" -v "$PWD/target/jammy:/build" \
+        -v "$PWD/target/cargo-home:/cargo" -v "$PWD:/src:ro" -w /src \
+        gateryx-build:jammy cargo build --frozen --release --bins --features full,openssl-vendored \
+        --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu
     for arch in amd64 arm64; do
         case "$arch" in
             amd64) target=x86_64-unknown-linux-gnu ;;
             arm64) target=aarch64-unknown-linux-gnu ;;
         esac
-        CARGO_TARGET_DIR=target/cross cross build --locked --release --target "$target" --features full,openssl-vendored --bins
-        (cd make-deb; TARGET_DIR=target/cross RUST_TARGET="$target" DEB_ARCH="$arch" ./build.sh)
+        (cd make-deb; TARGET_DIR=target/jammy RUST_TARGET="$target" DEB_ARCH="$arch" ./build.sh)
         for part in client server; do
             file=make-deb/gateryx-$part-$version-$arch.deb
             test "$(dpkg-deb -f "$file" Package)" = "gateryx-$part"
