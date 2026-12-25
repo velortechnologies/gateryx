@@ -1,0 +1,19 @@
+git:
+  url: https://github.com/velortechnologies/gateryx
+  branch: main
+secret: null
+commands:
+  build: |
+    set +x
+    bash ci/release.sh build
+  test: |
+    set +x
+    bash ci/release.sh test
+  release: |
+    set +x
+    bash ci/release.sh publish
+on:
+  success: null
+  fail: null
+timeout: 14400
+enabled: true
