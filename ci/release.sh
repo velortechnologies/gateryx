@@ -44,7 +44,7 @@ build)
     g=$(go env GOROOT)
     go_opts="-v $g:$g:ro -v $g/bin/go:/usr/local/bin/go:ro -e GOROOT=$g"
     if [[ -L $g/src ]]; then
-        src=$(realpath "$g/src")
+        src=$(dirname "$(realpath "$g/src")")
         go_opts+=" -v $src:$src:ro"
     fi
     export CROSS_CONTAINER_OPTS="$go_opts"
