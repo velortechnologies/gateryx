@@ -1,5 +1,6 @@
 use std::{net::IpAddr, sync::Arc, time::Duration};
 
+use atomic_timer::AtomicTimer;
 use bma_ts::Timestamp;
 use futures::{SinkExt as _, StreamExt as _};
 use http_body_util::BodyExt as _;
@@ -82,6 +83,7 @@ struct StreamChecker {
     cv: Option<ClaimsView>,
     ip: IpAddr,
     context: Context,
+    timer: AtomicTimer,
 }
 
 impl StreamChecker {
@@ -91,9 +93,16 @@ impl StreamChecker {
             cv,
             ip,
             context,
+            timer: AtomicTimer::new(TOKEN_CHECK_MAX_TIME),
         }
     }
     async fn check(&self) -> bool {
+        if !self.timer.reset_if_expired() {
+            return true;
+        }
+        self.check_now().await
+    }
+    async fn check_now(&self) -> bool {
         let Some(ref cv) = self.cv else {
             return true;
         };
@@ -167,8 +176,8 @@ async fn init_ws(
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 async fn proxy_ws_with_headers(
     #[cfg(feature = "webrtc")] rtc: Option<crate::webrtc::Config>,
-    mut client_ws: WebSocketStream<TokioIo<Upgraded>>,
-    mut server_ws: WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
+    client_ws: WebSocketStream<TokioIo<Upgraded>>,
+    server_ws: WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
     claims: Option<ClaimsView>,
     remote_ip: IpAddr,
     app: Arc<AppConfig>,
@@ -176,58 +185,133 @@ async fn proxy_ws_with_headers(
 ) -> tokio::io::Result<()> {
     let timeout = Duration::from(app.timeout);
 
-    let checker = StreamChecker::new("websocket", remote_ip, claims, context);
-    let watch = async {
-        if checker.cv.is_none() {
-            return std::future::pending::<()>().await;
+    #[cfg(feature = "webrtc")]
+    if let Some(config) = rtc {
+        let checker = StreamChecker::new("webrtc", remote_ip, claims, context);
+        return proxy_rtc(config, client_ws, server_ws, checker, timeout).await;
+    }
+    let (mut client_sink, mut client_stream) = client_ws.split();
+    let (mut server_sink, mut server_stream) = server_ws.split();
+
+    let client_to_server_checker = StreamChecker::new(
+        "client-to-server",
+        remote_ip,
+        claims.clone(),
+        context.clone(),
+    );
+
+    let server_to_client_checker = StreamChecker::new(
+        "server-to-client",
+        remote_ip,
+        claims.clone(),
+        context.clone(),
+    );
+
+    let client_to_server = async move {
+        while let Some(msg) = client_stream.next().await {
+            if !client_to_server_checker.check().await {
+                break;
+            }
+            if let Ok(m) = msg {
+                debug!(ip = %remote_ip, msg = ?m, "ws send");
+                match tokio::time::timeout(timeout, server_sink.send(m)).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => {
+                        debug!(
+                            ip = %remote_ip,
+                            error = %e, "Failed to send message to upstream WebSocket server");
+                        break;
+                    }
+                    Err(e) => {
+                        debug!(
+                            ip = %remote_ip,
+                            error = %e, "Timeout sending message to upstream WebSocket server");
+                        break;
+                    }
+                }
+            } else {
+                break;
+            }
         }
+    };
+
+    let server_to_client = async move {
+        while let Some(msg) = server_stream.next().await {
+            if !server_to_client_checker.check().await {
+                break;
+            }
+            if let Ok(m) = msg {
+                debug!(ip = %remote_ip, msg = ?m, "ws recv");
+                match tokio::time::timeout(timeout, client_sink.send(m)).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => {
+                        debug!(
+                            ip = %remote_ip,
+                            error = %e, "Failed to send message to client WebSocket");
+                        break;
+                    }
+                    Err(e) => {
+                        debug!(
+                            ip = %remote_ip,
+                            error = %e, "Timeout sending message to client WebSocket");
+                        break;
+                    }
+                }
+            } else {
+                break;
+            }
+        }
+    };
+
+    tokio::select! {
+        () = client_to_server => {
+            debug!(ip = %remote_ip, "client to server WebSocket proxying ended");
+        },
+        () = server_to_client => {
+            debug!(ip = %remote_ip, "server to client WebSocket proxying ended");
+        },
+    }
+
+    debug!(ip = %remote_ip, "WebSocket proxying ended");
+
+    Ok(())
+}
+
+#[cfg(feature = "webrtc")]
+async fn proxy_rtc(
+    config: crate::webrtc::Config,
+    mut client_ws: WebSocketStream<TokioIo<Upgraded>>,
+    mut server_ws: WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
+    checker: StreamChecker,
+    timeout: Duration,
+) -> tokio::io::Result<()> {
+    let mut relay = crate::webrtc::Relay::bind(config, checker.ip).await?;
+    let watch = async {
         let mut tick = tokio::time::interval(TOKEN_CHECK_MAX_TIME);
         loop {
             tick.tick().await;
             if !matches!(
-                tokio::time::timeout(Duration::from_secs(2), checker.check()).await,
+                tokio::time::timeout(Duration::from_secs(2), checker.check_now()).await,
                 Ok(true)
             ) {
                 return;
             }
         }
     };
-    #[cfg(feature = "webrtc")]
-    let mut relay = match rtc {
-        Some(config) => Some(crate::webrtc::Relay::bind(config, remote_ip).await?),
-        None => None,
-    };
     let proxy = async {
-        #[cfg(feature = "webrtc")]
-        let mut packet = if relay.is_some() {
-            vec![0; 65536]
-        } else {
-            Vec::new()
-        };
+        let mut packet = vec![0; 65536];
         loop {
-            let datagram = async {
-                #[cfg(feature = "webrtc")]
-                if let Some(r) = relay.as_ref() {
-                    return r.socket.recv_from(&mut packet).await;
-                }
-                std::future::pending::<std::io::Result<(usize, std::net::SocketAddr)>>().await
-            };
             let (msg, server) = tokio::select! {
-                m=client_ws.next()=>(m,false),
-                m=server_ws.next()=>(m,true),
-                result=datagram=>{
-                    let (_len,_peer)=result?;
-                    #[cfg(feature="webrtc")]
-                    if let Some(r)=relay.as_mut(){r.forward(&packet[.._len],_peer)}
+                m = client_ws.next() => (m, false),
+                m = server_ws.next() => (m, true),
+                result = relay.socket.recv_from(&mut packet) => {
+                    let (len, peer) = result?;
+                    relay.forward(&packet[..len], peer);
                     continue;
                 }
             };
-            #[allow(unused_mut)]
             let Some(Ok(mut m)) = msg else { break };
-            #[cfg(feature = "webrtc")]
-            if let Some(r) = relay.as_mut()
-                && !r.rewrite(&mut m, server)?
-            {
+            if !relay.rewrite(&mut m, server)? {
                 continue;
             }
             let sent = if server {
@@ -242,8 +326,6 @@ async fn proxy_ws_with_headers(
         Ok::<(), std::io::Error>(())
     };
     tokio::select! {biased; ()=watch=>{},result=proxy=>result?}
-    debug!(ip = %remote_ip, "WebSocket proxying ended");
-
     Ok(())
 }
 
@@ -299,7 +381,7 @@ async fn connect_app_ws(
     let tcp_stream = TcpStream::connect((authority.host(), port)).await?;
     //tcp_stream.set_nodelay(true)?;
 
-    debug!(ip = %remote_ip, "Requesting upstream WebSocket server");
+    debug!(ip = %remote_ip, ws_request = ?ws_request, "Requesting upstream WebSocket server");
 
     let timeout = Duration::from(app.timeout);
 
@@ -427,7 +509,7 @@ pub async fn handle(
             parts.headers.insert("Sec-WebSocket-Protocol", val);
         }
         let resp = Response::from_parts(parts, body.map_err(|e| Box::new(e) as StdError).boxed());
-        debug!(ip = %remote_ip, "WebSocket upgrade successful");
+        debug!(ip = %remote_ip, response = ?resp, "WebSocket upgrade successful");
         resp
     } else {
         error!(

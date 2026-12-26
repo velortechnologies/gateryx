@@ -95,7 +95,6 @@ enum ApiMethod {
     GetCaptchaSecret,
     Authenticate,
     ChangePassword,
-    Logout,
     UserInvalidate,
     PasskeyPresent,
     PasskeyDelete,
@@ -118,7 +117,6 @@ impl ApiMethod {
             ApiMethod::GetCaptchaSecret => "c.get",
             ApiMethod::Authenticate => "a",
             ApiMethod::ChangePassword => "a.passwd",
-            ApiMethod::Logout => "a.logout",
             ApiMethod::UserInvalidate => "a.inv",
             ApiMethod::PasskeyPresent => "pk.present",
             ApiMethod::PasskeyDelete => "pk.delete",
@@ -237,9 +235,6 @@ impl Client {
         remote_ip: IpAddr,
     ) -> impl Future<Output = Result<Zeroizing<String>>> {
         self.call(ApiMethod::IssueAppsToken, (token_str, aud, exp, remote_ip))
-    }
-    pub async fn logout(&self, token: Zeroizing<String>, ip: IpAddr) -> Result<bool> {
-        self.call(ApiMethod::Logout, (token, ip)).await
     }
     pub fn invalidate(
         &self,

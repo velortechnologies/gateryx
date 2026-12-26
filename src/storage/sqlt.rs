@@ -98,11 +98,6 @@ impl Storage {
 impl super::Storage for Storage {
     async fn init(&self) -> Result<()> {
         sqlx::query(
-            "CREATE TABLE IF NOT EXISTS logged_out (jti TEXT PRIMARY KEY, expires BIGINT NOT NULL)",
-        )
-        .execute(&self.pool)
-        .await?;
-        sqlx::query(
             r"
             CREATE TABLE IF NOT EXISTS revoked_tokens (
                 user VARCHAR PRIMARY KEY,
@@ -216,25 +211,7 @@ impl super::Storage for Storage {
         Ok(())
     }
 
-    async fn logout(&self, jti: &str, expires: Timestamp) -> Result<()> {
-        sqlx::query(
-            "INSERT INTO logged_out (jti,expires) VALUES ($1,$2) ON CONFLICT (jti) DO NOTHING",
-        )
-        .bind(jti)
-        .bind(expires)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-    async fn is_token_revoked(&self, user: &str, t_issued: Timestamp, jti: &str) -> Result<bool> {
-        if sqlx::query("SELECT 1 FROM logged_out WHERE jti=$1")
-            .bind(jti)
-            .fetch_optional(&self.pool)
-            .await?
-            .is_some()
-        {
-            return Ok(true);
-        }
+    async fn is_token_revoked(&self, user: &str, t_issued: Timestamp) -> Result<bool> {
         let Some(not_before) = self.token_revocation_timestamp(user).await? else {
             return Ok(false);
         };
@@ -242,10 +219,6 @@ impl super::Storage for Storage {
     }
 
     async fn cleanup(&self) -> Result<()> {
-        sqlx::query("DELETE FROM logged_out WHERE expires < $1")
-            .bind(Timestamp::now())
-            .execute(&self.pool)
-            .await?;
         Ok(())
     }
 

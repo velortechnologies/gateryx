@@ -391,12 +391,7 @@ async fn rpc_regular(
             synth_sleep().await;
             Ok((serde_json::json!({"ok": true}), None))
         }
-        "gate.logout" => {
-            if let Ok(token) = get_token_str(headers, context) {
-                context.master_client.logout(token, remote_ip).await?;
-            }
-            Ok((Value::Null, logout_hmap!()))
-        }
+        "gate.logout" => Ok((Value::Null, logout_hmap!())),
         "gate.passkey.register.start" => {
             let token_str = get_token_str(headers, context)?;
             let res = context

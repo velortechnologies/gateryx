@@ -43,10 +43,7 @@ bytes_per_second = 8000000
   candidates do not choose a destination. A STUN Binding request with both
   ICE fragments and valid MESSAGE-INTEGRITY pins the client source port.
   Thereafter the relay filters endpoint tuples; endpoints authenticate media.
-- Dropping signaling drops the socket. Authenticated WS sessions including
-  idle sessions recheck revocation every 5 s with a 2 s RPC timeout (fail
-  closed), not synchronous logout. Existing WS behavior changes even without
-  the feature. Cookie logout persists the current jti until expiry in the
-  logged_out table on SQL storage. Invalidation remains user-wide.
-  Roll out to all gateway instances; old versions ignore this table.
-  Dummy storage does not provide persistent logout.
+- Dropping signaling drops the socket. Only the relay runs a periodic
+  check for expiry and user-wide invalidation during idle signaling
+  (5 s interval, 2 s RPC timeout, fail closed). Cookie logout alone
+  does not revoke tokens or stop existing connections.
