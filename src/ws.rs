@@ -175,7 +175,7 @@ async fn init_ws(
 
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 async fn proxy_ws_with_headers(
-    #[cfg(feature = "webrtc")] rtc: Option<crate::webrtc::Config>,
+    rtc: Option<crate::webrtc::Config>,
     client_ws: WebSocketStream<TokioIo<Upgraded>>,
     server_ws: WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
     claims: Option<ClaimsView>,
@@ -185,7 +185,6 @@ async fn proxy_ws_with_headers(
 ) -> tokio::io::Result<()> {
     let timeout = Duration::from(app.timeout);
 
-    #[cfg(feature = "webrtc")]
     if let Some(config) = rtc {
         let checker = StreamChecker::new("webrtc", remote_ip, claims, context);
         return proxy_rtc(config, client_ws, server_ws, checker, timeout).await;
@@ -277,7 +276,6 @@ async fn proxy_ws_with_headers(
     Ok(())
 }
 
-#[cfg(feature = "webrtc")]
 async fn proxy_rtc(
     config: crate::webrtc::Config,
     mut client_ws: WebSocketStream<TokioIo<Upgraded>>,
@@ -465,7 +463,6 @@ pub async fn handle(
             match tokio::time::timeout(timeout, websocket).await {
                 Ok(Ok(ws)) => {
                     if let Err(e) = proxy_ws_with_headers(
-                        #[cfg(feature = "webrtc")]
                         app.webrtc.clone().filter(|r| r.path == uri.path()),
                         ws,
                         server_ws,

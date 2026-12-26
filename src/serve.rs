@@ -604,7 +604,6 @@ async fn handle_http_request(
         error!(ip = %remote_ip, host = %original_host, remote = %app.remote, "Failed to build remote URI");
         return Ok(http_response(500, "Failed to build remote URI").await);
     };
-    #[cfg(feature = "webrtc")]
     if let Some(r) = &app.webrtc
         && (request.headers().contains_key("upgrade") || request.uri().path() == r.path)
     {

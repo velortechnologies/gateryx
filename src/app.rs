@@ -72,7 +72,6 @@ pub struct Config {
     #[zeroize(skip)]
     pub websocket: Option<crate::ws::Config>,
     #[zeroize(skip)]
-    #[cfg(feature = "webrtc")]
     pub webrtc: Option<crate::webrtc::Config>,
     #[zeroize(skip)]
     pub settings: Option<serde_json::Value>,
@@ -84,7 +83,6 @@ pub struct Config {
 impl Config {
     pub fn check(&self, config_dir: &Path, app_config_path: &Path) -> Vec<ConfigCheckIssue> {
         let mut issues = Vec::new();
-        #[cfg(feature = "webrtc")]
         if let Some(r) = &self.webrtc
             && (!r.valid()
                 || !self.use_auth

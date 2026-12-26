@@ -54,3 +54,17 @@ compress = true
 #[websocket]
 # Send only required headers, do not send the token in cookies
 #strict = true
+
+# Optional WebRTC relay for JSON signaling over authenticated same-origin WSS.
+# Requires a database and an isolated, trusted backend. Use verified HTTPS
+# upstream. Do not expose alternate signaling or direct media paths to clients.
+# One bundled IPv4 ICE session per socket; reconnect to renegotiate.
+#[webrtc]
+#path = "/ws"
+#other_ws_paths = [] # only non-signaling WebSockets
+#bind = "192.0.2.10"
+#public = "198.51.100.10" # forward the same UDP ports to bind
+#ports = [49000, 49031] # dedicated pool, one port per session
+#backend = "192.0.2.20"
+#backend_ports = [20000, 20100] # match the media server
+#bytes_per_second = 8000000 # both directions combined per session

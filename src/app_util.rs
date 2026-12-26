@@ -24,7 +24,6 @@ impl AppConfigEntry {
             path: path.map(ToOwned::to_owned),
         }
     }
-    #[cfg(feature = "webrtc")]
     pub fn has_webrtc(&self) -> bool {
         self.config.as_ref().is_some_and(|c| c.webrtc.is_some())
     }
