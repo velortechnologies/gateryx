@@ -36,6 +36,8 @@ mod tls;
 mod tokens;
 pub mod util;
 pub mod vapp;
+#[cfg(feature = "webrtc")]
+mod webrtc;
 mod ws;
 
 pub use app::AppHostMap;

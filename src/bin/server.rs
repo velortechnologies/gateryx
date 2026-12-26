@@ -101,6 +101,12 @@ fn main() -> Result<()> {
     }
     for entry in &app_config_entries {
         check_result.extend(entry.check(config_dir));
+        #[cfg(feature = "webrtc")]
+        if entry.has_webrtc() && config.db.is_none() {
+            check_result.push(gateryx::ConfigCheckIssue::Error(
+                "WebRTC requires revocation storage".into(),
+            ));
+        }
     }
     let mut has_error = false;
     let mut has_warning = false;

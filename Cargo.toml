@@ -24,6 +24,7 @@ path = "src/bin/admin-cli.rs"
 required-features = ["admin-cli"]
 
 [dependencies]
+stun = { version = "0.17.5", optional = true }
 async-channel = "2.5.0"
 async-trait = "0.1.89"
 atomic-timer = "0.4.0"
@@ -102,6 +103,7 @@ nix = { version = "0.30", features = ["user"] }
 libproc = "0.14.11"
 
 [features]
+webrtc = ["dep:stun"]
 server = ["dep:clap", "dep:mimalloc", "dep:captcha"]
 admin-cli = ["dep:clap", "dep:reqwest", "dep:colored"]
 default = ["admin-cli"]
