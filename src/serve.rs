@@ -604,6 +604,31 @@ async fn handle_http_request(
         error!(ip = %remote_ip, host = %original_host, remote = %app.remote, "Failed to build remote URI");
         return Ok(http_response(500, "Failed to build remote URI").await);
     };
+    if let Some(r) = &app.webrtc
+        && request.uri().path() == r.path
+    {
+        let authority = request
+            .uri()
+            .authority()
+            .map(hyper::http::uri::Authority::as_str)
+            .or_else(|| request.headers().get("host")?.to_str().ok())
+            .unwrap_or_default();
+        let expected = format!("https://{authority}");
+        if !with_tls
+            || claims.is_none()
+            || context.development
+            || request
+                .headers()
+                .get("origin")
+                .is_none_or(|v| v != expected.as_str())
+            || request
+                .headers()
+                .get("upgrade")
+                .is_none_or(|v| v != "websocket")
+        {
+            return Ok(http_response_forbidden().await);
+        }
+    }
     // replace host header with authority
     request
         .headers_mut()

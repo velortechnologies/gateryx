@@ -101,6 +101,11 @@ fn main() -> Result<()> {
     }
     for entry in &app_config_entries {
         check_result.extend(entry.check(config_dir));
+        if entry.has_webrtc() && config.webrtc.is_none() {
+            check_result.push(gateryx::ConfigCheckIssue::Error(
+                "WebRTC requires global [webrtc]".into(),
+            ));
+        }
     }
     let mut has_error = false;
     let mut has_warning = false;

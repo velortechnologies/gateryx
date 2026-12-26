@@ -24,6 +24,9 @@ impl AppConfigEntry {
             path: path.map(ToOwned::to_owned),
         }
     }
+    pub fn has_webrtc(&self) -> bool {
+        self.config.as_ref().is_some_and(|c| c.webrtc.is_some())
+    }
     pub fn check(&self, dir: &Path) -> Vec<ConfigCheckIssue> {
         let Some(ref config) = self.config else {
             return Vec::new();

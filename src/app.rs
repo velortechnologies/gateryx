@@ -71,6 +71,7 @@ pub struct Config {
     pub skip_remote_tls_verify: bool,
     #[zeroize(skip)]
     pub websocket: Option<crate::ws::Config>,
+    pub webrtc: Option<crate::webrtc::Config>,
     #[zeroize(skip)]
     pub settings: Option<serde_json::Value>,
     #[zeroize(skip)]
@@ -81,6 +82,14 @@ pub struct Config {
 impl Config {
     pub fn check(&self, config_dir: &Path, app_config_path: &Path) -> Vec<ConfigCheckIssue> {
         let mut issues = Vec::new();
+        if let Some(r) = &self.webrtc
+            && (!r.valid()
+                || !self.use_auth
+                || self.skip_remote_tls_verify
+                || self.url.starts_with("gateryx://"))
+        {
+            issues.push(ConfigCheckIssue::Error("Invalid WebRTC policy (requires authentication and verified upstream TLS when using HTTPS)".into()));
+        }
         if self.url.starts_with("gateryx://") {
             // TODO: check virtual apps for issues
             return issues;

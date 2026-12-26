@@ -21,7 +21,7 @@ use crate::{
     util::{Numeric, http_internal_server_error, http_response},
 };
 
-const TOKEN_CHECK_MAX_TIME: Duration = Duration::from_secs(5);
+pub(crate) const TOKEN_CHECK_MAX_TIME: Duration = Duration::from_secs(5);
 
 fn default_websocket_read_buffer_size() -> Numeric {
     (1024 * 16u32).into()
@@ -78,7 +78,7 @@ impl From<Config> for tokio_tungstenite::tungstenite::protocol::WebSocketConfig 
     }
 }
 
-struct StreamChecker {
+pub(crate) struct StreamChecker {
     stream_name: String,
     cv: Option<ClaimsView>,
     ip: IpAddr,
@@ -87,7 +87,12 @@ struct StreamChecker {
 }
 
 impl StreamChecker {
-    fn new(stream_name: &str, ip: IpAddr, cv: Option<ClaimsView>, context: Context) -> Self {
+    pub(crate) fn new(
+        stream_name: &str,
+        ip: IpAddr,
+        cv: Option<ClaimsView>,
+        context: Context,
+    ) -> Self {
         Self {
             stream_name: stream_name.to_string(),
             cv,
@@ -100,6 +105,9 @@ impl StreamChecker {
         if !self.timer.reset_if_expired() {
             return true;
         }
+        self.check_now().await
+    }
+    pub(crate) async fn check_now(&self) -> bool {
         let Some(ref cv) = self.cv else {
             return true;
         };
@@ -172,6 +180,7 @@ async fn init_ws(
 
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 async fn proxy_ws_with_headers(
+    rtc: Option<crate::webrtc::Config>,
     client_ws: WebSocketStream<TokioIo<Upgraded>>,
     server_ws: WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
     claims: Option<ClaimsView>,
@@ -181,6 +190,12 @@ async fn proxy_ws_with_headers(
 ) -> tokio::io::Result<()> {
     let timeout = Duration::from(app.timeout);
 
+    if let Some(config) = rtc {
+        return crate::webrtc::proxy(
+            config, client_ws, server_ws, claims, remote_ip, context, timeout,
+        )
+        .await;
+    }
     let (mut client_sink, mut client_stream) = client_ws.split();
     let (mut server_sink, mut server_stream) = server_ws.split();
 
@@ -403,8 +418,16 @@ pub async fn handle(
         if let Err(e) = Box::pin(worker_pool.0.spawn(async move {
             match tokio::time::timeout(timeout, websocket).await {
                 Ok(Ok(ws)) => {
-                    if let Err(e) =
-                        proxy_ws_with_headers(ws, server_ws, claims, remote_ip, app, context).await
+                    if let Err(e) = proxy_ws_with_headers(
+                        app.webrtc.clone().filter(|r| r.path == uri.path()),
+                        ws,
+                        server_ws,
+                        claims,
+                        remote_ip,
+                        app,
+                        context,
+                    )
+                    .await
                     {
                         error!(
                             ip = %remote_ip,

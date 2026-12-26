@@ -156,3 +156,11 @@ allow = ["127.0.0.1/32"]
 #hosts = [ "gate.domain.local" ]
 #remote = "/var/gateryx/www/system"
 
+# Optional shared UDP relay pool for all apps with a [webrtc] section.
+# Reserve up to 1024 ports, one per active signaling socket.
+# Forward public UDP ports unchanged to this instance. For wildcard bind,
+# the backend ICE address follows the local route to each media server.
+#[webrtc]
+#bind = "0.0.0.0"
+#public = "203.0.113.1"
+#ports = [49000, 49999]

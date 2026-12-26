@@ -80,6 +80,7 @@ socketpair = "0.19.8"
 sqlite = { version = "0.37.0", default-features = false }
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-rustls-ring", "sqlite", "postgres"], default-features = false }
 strum = { version = "0.27.2", features = ["derive"] }
+stun = "0.17.5"
 thiserror = "2.0.16"
 tokio = { version = "1.48.0", features = ["full"] }
 tokio-rustls = "0.26.4"
