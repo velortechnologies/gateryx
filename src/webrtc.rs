@@ -18,13 +18,16 @@ use zeroize::Zeroizing;
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Config {
-    pub path: String,
-    #[serde(default)]
-    pub other_ws_paths: Vec<String>,
+pub struct Pool {
     pub bind: Ipv4Addr,
     pub public: Ipv4Addr,
     pub ports: [u16; 2],
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub path: String,
     pub backend: Ipv4Addr,
     pub backend_ports: [u16; 2],
     pub bytes_per_second: u32,
@@ -34,17 +37,29 @@ fn invalid() -> io::Error {
     io::Error::other("invalid WebRTC signaling or relay policy")
 }
 
+fn unicast(ip: Ipv4Addr) -> bool {
+    !ip.is_unspecified() && !ip.is_multicast() && !ip.is_broadcast()
+}
+
+fn valid_ports([lo, hi]: [u16; 2]) -> bool {
+    lo >= 1024 && lo <= hi
+}
+
+impl Pool {
+    pub fn valid(&self) -> bool {
+        (self.bind.is_unspecified() || unicast(self.bind))
+            && unicast(self.public)
+            && valid_ports(self.ports)
+            && self.ports[1] - self.ports[0] < 1024
+    }
+}
+
 impl Config {
     pub fn valid(&self) -> bool {
         self.path.starts_with('/')
             && !self.path.contains(['?', '#', '%'])
-            && [self.bind, self.public, self.backend]
-                .iter()
-                .all(|ip| !ip.is_unspecified() && !ip.is_multicast() && !ip.is_broadcast())
-            && [self.ports, self.backend_ports]
-                .iter()
-                .all(|&[lo, hi]| lo >= 1024 && lo <= hi)
-            && self.ports[1] - self.ports[0] < 1024
+            && unicast(self.backend)
+            && valid_ports(self.backend_ports)
             && self.bytes_per_second > 0
     }
 }
@@ -52,6 +67,8 @@ impl Config {
 pub struct Relay {
     pub socket: UdpSocket,
     config: Config,
+    public: Ipv4Addr,
+    local: Ipv4Addr,
     port: u16,
     client_ip: IpAddr,
     client: Option<SocketAddr>,
@@ -63,15 +80,30 @@ pub struct Relay {
 }
 
 impl Relay {
-    pub async fn bind(config: Config, client_ip: IpAddr) -> io::Result<Self> {
-        if !config.valid() || !client_ip.is_ipv4() {
+    pub async fn bind(pool: &Pool, config: Config, client_ip: IpAddr) -> io::Result<Self> {
+        if !pool.valid() || !config.valid() || !client_ip.is_ipv4() {
             return Err(invalid());
         }
-        let [lo, hi] = config.ports;
+        // A wildcard listener needs a concrete ICE address on the backend route.
+        let local = if pool.bind.is_unspecified() {
+            let route = UdpSocket::bind((pool.bind, 0)).await?;
+            route
+                .connect((config.backend, config.backend_ports[0]))
+                .await?;
+            let IpAddr::V4(ip) = route.local_addr()?.ip() else {
+                return Err(invalid());
+            };
+            ip
+        } else {
+            pool.bind
+        };
+        let [lo, hi] = pool.ports;
         for port in lo..=hi {
-            if let Ok(socket) = UdpSocket::bind((config.bind, port)).await {
+            if let Ok(socket) = UdpSocket::bind((pool.bind, port)).await {
                 return Ok(Self {
                     socket,
+                    public: pool.public,
+                    local,
                     port,
                     client_ip,
                     client: None,
@@ -109,9 +141,9 @@ impl Relay {
                 return None;
             }
             self.server = Some(peer);
-            self.config.public
+            self.public
         } else {
-            self.config.bind
+            self.local
         };
         Some(format!(
             "candidate:1 1 udp {priority} {ip} {} typ host",

@@ -605,9 +605,8 @@ async fn handle_http_request(
         return Ok(http_response(500, "Failed to build remote URI").await);
     };
     if let Some(r) = &app.webrtc
-        && (request.headers().contains_key("upgrade") || request.uri().path() == r.path)
+        && request.uri().path() == r.path
     {
-        let path = request.uri().path();
         let authority = request
             .uri()
             .authority()
@@ -626,7 +625,6 @@ async fn handle_http_request(
                 .headers()
                 .get("upgrade")
                 .is_none_or(|v| v != "websocket")
-            || (path != r.path && !r.other_ws_paths.iter().any(|p| p == path))
         {
             return Ok(http_response_forbidden().await);
         }

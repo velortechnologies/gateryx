@@ -69,6 +69,8 @@ pub struct Config {
     #[serde(default = "ws::Config::default")]
     #[zeroize(skip)]
     pub websocket_default: ws::Config,
+    #[zeroize(skip)]
+    pub webrtc: Option<webrtc::Pool>,
     pub admin: Option<admin::Config>,
     #[serde(default)]
     pub app: Vec<app::Config>,
@@ -93,6 +95,11 @@ impl Config {
     }
     pub fn check(&self, config_dir: &Path) -> Vec<ConfigCheckIssue> {
         let mut issues = Vec::new();
+        if self.webrtc.as_ref().is_some_and(|pool| !pool.valid()) {
+            issues.push(ConfigCheckIssue::Error(
+                "Invalid global WebRTC addresses or UDP port range".into(),
+            ));
+        }
         if let Some(ref auth_config) = self.auth {
             issues.extend(auth_config.check(config_dir));
         }

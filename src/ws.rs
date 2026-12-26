@@ -283,7 +283,12 @@ async fn proxy_rtc(
     checker: StreamChecker,
     timeout: Duration,
 ) -> tokio::io::Result<()> {
-    let mut relay = crate::webrtc::Relay::bind(config, checker.ip).await?;
+    let pool = checker
+        .context
+        .webrtc
+        .as_ref()
+        .ok_or_else(|| std::io::Error::other("Missing global WebRTC pool"))?;
+    let mut relay = crate::webrtc::Relay::bind(pool, config, checker.ip).await?;
     let watch = async {
         let mut tick = tokio::time::interval(TOKEN_CHECK_MAX_TIME);
         loop {

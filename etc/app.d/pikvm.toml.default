@@ -1,5 +1,5 @@
 # PiKVM / Janus. Replace hosts, addresses and port ranges before copying
-# to app.d/pikvm.toml. Use an HTTPS listener and SQLite or PostgreSQL.
+# to app.d/pikvm.toml. Configure global [webrtc], an HTTPS listener and SQLite or PostgreSQL.
 # Keep the upstream certificate trusted. Firewall the appliance so clients
 # cannot bypass Gateryx for signaling or media. Do not trust client IP headers.
 name = "PiKVM"
@@ -10,11 +10,7 @@ allow_tokens = false
 
 [webrtc]
 path = "/janus/ws"
-other_ws_paths = ["/api/ws"]
 # WSS and ICE must arrive from the same client IPv4 address.
-bind = "192.0.2.10"
-public = "198.51.100.10"
-ports = [49000, 49031] # forward unchanged to bind; reserve for this app
 # Match the address advertised by Janus and its configured UDP range.
 backend = "192.0.2.20"
 backend_ports = [20000, 40000]
