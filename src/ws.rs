@@ -21,7 +21,7 @@ use crate::{
     util::{Numeric, http_internal_server_error, http_response},
 };
 
-const TOKEN_CHECK_MAX_TIME: Duration = Duration::from_secs(5);
+pub(crate) const TOKEN_CHECK_MAX_TIME: Duration = Duration::from_secs(5);
 
 fn default_websocket_read_buffer_size() -> Numeric {
     (1024 * 16u32).into()
@@ -78,7 +78,7 @@ impl From<Config> for tokio_tungstenite::tungstenite::protocol::WebSocketConfig 
     }
 }
 
-struct StreamChecker {
+pub(crate) struct StreamChecker {
     stream_name: String,
     cv: Option<ClaimsView>,
     ip: IpAddr,
@@ -87,7 +87,12 @@ struct StreamChecker {
 }
 
 impl StreamChecker {
-    fn new(stream_name: &str, ip: IpAddr, cv: Option<ClaimsView>, context: Context) -> Self {
+    pub(crate) fn new(
+        stream_name: &str,
+        ip: IpAddr,
+        cv: Option<ClaimsView>,
+        context: Context,
+    ) -> Self {
         Self {
             stream_name: stream_name.to_string(),
             cv,
@@ -102,7 +107,7 @@ impl StreamChecker {
         }
         self.check_now().await
     }
-    async fn check_now(&self) -> bool {
+    pub(crate) async fn check_now(&self) -> bool {
         let Some(ref cv) = self.cv else {
             return true;
         };
@@ -186,8 +191,10 @@ async fn proxy_ws_with_headers(
     let timeout = Duration::from(app.timeout);
 
     if let Some(config) = rtc {
-        let checker = StreamChecker::new("webrtc", remote_ip, claims, context);
-        return proxy_rtc(config, client_ws, server_ws, checker, timeout).await;
+        return crate::webrtc::proxy(
+            config, client_ws, server_ws, claims, remote_ip, context, timeout,
+        )
+        .await;
     }
     let (mut client_sink, mut client_stream) = client_ws.split();
     let (mut server_sink, mut server_stream) = server_ws.split();
@@ -273,62 +280,6 @@ async fn proxy_ws_with_headers(
 
     debug!(ip = %remote_ip, "WebSocket proxying ended");
 
-    Ok(())
-}
-
-async fn proxy_rtc(
-    config: crate::webrtc::Config,
-    mut client_ws: WebSocketStream<TokioIo<Upgraded>>,
-    mut server_ws: WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
-    checker: StreamChecker,
-    timeout: Duration,
-) -> tokio::io::Result<()> {
-    let pool = checker
-        .context
-        .webrtc
-        .as_ref()
-        .ok_or_else(|| std::io::Error::other("Missing global WebRTC pool"))?;
-    let mut relay = crate::webrtc::Relay::bind(pool, config, checker.ip).await?;
-    let watch = async {
-        let mut tick = tokio::time::interval(TOKEN_CHECK_MAX_TIME);
-        loop {
-            tick.tick().await;
-            if !matches!(
-                tokio::time::timeout(Duration::from_secs(2), checker.check_now()).await,
-                Ok(true)
-            ) {
-                return;
-            }
-        }
-    };
-    let proxy = async {
-        let mut packet = vec![0; 65536];
-        loop {
-            let (msg, server) = tokio::select! {
-                m = client_ws.next() => (m, false),
-                m = server_ws.next() => (m, true),
-                result = relay.socket.recv_from(&mut packet) => {
-                    let (len, peer) = result?;
-                    relay.forward(&packet[..len], peer);
-                    continue;
-                }
-            };
-            let Some(Ok(mut m)) = msg else { break };
-            if !relay.rewrite(&mut m, server)? {
-                continue;
-            }
-            let sent = if server {
-                tokio::time::timeout(timeout, client_ws.send(m)).await
-            } else {
-                tokio::time::timeout(timeout, server_ws.send(m)).await
-            };
-            if !matches!(sent, Ok(Ok(()))) {
-                break;
-            }
-        }
-        Ok::<(), std::io::Error>(())
-    };
-    tokio::select! {biased; ()=watch=>{},result=proxy=>result?}
     Ok(())
 }
 

@@ -1,5 +1,13 @@
 //! One authenticated, bundled ICE transport per signaling socket.
 //! Only the trusted server may supply the media destination.
+use crate::{
+    gate::worker::Context,
+    tokens::ClaimsView,
+    ws::{StreamChecker, TOKEN_CHECK_MAX_TIME},
+};
+use futures::{SinkExt as _, StreamExt as _};
+use hyper::upgrade::Upgraded;
+use hyper_util::rt::TokioIo;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -12,8 +20,11 @@ use stun::{
     integrity::MessageIntegrity,
     message::{BINDING_REQUEST, Message as Stun},
 };
-use tokio::{net::UdpSocket, time::Instant};
-use tokio_tungstenite::tungstenite::Message;
+use tokio::{
+    net::{TcpStream, UdpSocket},
+    time::Instant,
+};
+use tokio_tungstenite::{WebSocketStream, tungstenite::Message};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 #[derive(Clone, Deserialize, Zeroize, ZeroizeOnDrop)]
@@ -67,8 +78,8 @@ impl Config {
     }
 }
 
-pub struct Relay {
-    pub socket: UdpSocket,
+struct Relay {
+    socket: UdpSocket,
     config: Config,
     public: Ipv4Addr,
     local: Ipv4Addr,
@@ -83,7 +94,7 @@ pub struct Relay {
 }
 
 impl Relay {
-    pub async fn bind(pool: &Pool, config: Config, client_ip: IpAddr) -> io::Result<Self> {
+    async fn bind(pool: &Pool, config: Config, client_ip: IpAddr) -> io::Result<Self> {
         if !pool.valid() || !config.valid() || !client_ip.is_ipv4() {
             return Err(invalid());
         }
@@ -191,7 +202,7 @@ impl Relay {
     }
 
     // JSON RTCSessionDescription/RTCIceCandidateInit or Janus JSEP + trickle.
-    pub fn rewrite(&mut self, msg: &mut Message, server: bool) -> io::Result<bool> {
+    fn rewrite(&mut self, msg: &mut Message, server: bool) -> io::Result<bool> {
         let Message::Text(text) = msg else {
             return if msg.is_binary() {
                 Err(invalid())
@@ -270,7 +281,7 @@ impl Relay {
                 .is_ok()
     }
 
-    pub fn forward(&mut self, data: &[u8], from: SocketAddr) {
+    fn forward(&mut self, data: &[u8], from: SocketAddr) {
         let Some(server) = self.server else { return };
         if self.start.elapsed() >= Duration::from_secs(1) {
             self.start = Instant::now();
@@ -300,4 +311,62 @@ impl Relay {
         self.budget -= cost;
         let _ = self.socket.try_send_to(data, dest);
     }
+}
+
+pub(crate) async fn proxy(
+    config: Config,
+    mut client_ws: WebSocketStream<TokioIo<Upgraded>>,
+    mut server_ws: WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
+    claims: Option<ClaimsView>,
+    remote_ip: IpAddr,
+    context: Context,
+    timeout: Duration,
+) -> tokio::io::Result<()> {
+    let pool = context
+        .webrtc
+        .as_ref()
+        .ok_or_else(|| std::io::Error::other("Missing global WebRTC pool"))?;
+    let mut relay = Relay::bind(pool, config, remote_ip).await?;
+    let checker = StreamChecker::new("webrtc", remote_ip, claims, context);
+    let watch = async {
+        let mut tick = tokio::time::interval(TOKEN_CHECK_MAX_TIME);
+        loop {
+            tick.tick().await;
+            if !matches!(
+                tokio::time::timeout(Duration::from_secs(2), checker.check_now()).await,
+                Ok(true)
+            ) {
+                return;
+            }
+        }
+    };
+    let proxy = async {
+        let mut packet = vec![0; 65536];
+        loop {
+            let (msg, server) = tokio::select! {
+                m = client_ws.next() => (m, false),
+                m = server_ws.next() => (m, true),
+                result = relay.socket.recv_from(&mut packet) => {
+                    let (len, peer) = result?;
+                    relay.forward(&packet[..len], peer);
+                    continue;
+                }
+            };
+            let Some(Ok(mut m)) = msg else { break };
+            if !relay.rewrite(&mut m, server)? {
+                continue;
+            }
+            let sent = if server {
+                tokio::time::timeout(timeout, client_ws.send(m)).await
+            } else {
+                tokio::time::timeout(timeout, server_ws.send(m)).await
+            };
+            if !matches!(sent, Ok(Ok(()))) {
+                break;
+            }
+        }
+        Ok::<(), std::io::Error>(())
+    };
+    tokio::select! {biased; ()=watch=>{},result=proxy=>result?}
+    Ok(())
 }
