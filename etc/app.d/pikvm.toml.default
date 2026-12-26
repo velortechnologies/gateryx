@@ -1,5 +1,5 @@
 # PiKVM / Janus. Replace hosts, addresses and port ranges before copying
-# to app.d/pikvm.toml. Configure global [webrtc], an HTTPS listener and SQLite or PostgreSQL.
+# to app.d/pikvm.toml. Configure global [webrtc] and an HTTPS listener.
 # Keep the upstream certificate trusted. Firewall the appliance so clients
 # cannot bypass Gateryx for signaling or media. Do not trust client IP headers.
 name = "PiKVM"

@@ -101,9 +101,9 @@ fn main() -> Result<()> {
     }
     for entry in &app_config_entries {
         check_result.extend(entry.check(config_dir));
-        if entry.has_webrtc() && (config.db.is_none() || config.webrtc.is_none()) {
+        if entry.has_webrtc() && config.webrtc.is_none() {
             check_result.push(gateryx::ConfigCheckIssue::Error(
-                "WebRTC requires global [webrtc] and [db]".into(),
+                "WebRTC requires global [webrtc]".into(),
             ));
         }
     }

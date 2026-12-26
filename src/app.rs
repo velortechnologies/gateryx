@@ -71,7 +71,6 @@ pub struct Config {
     pub skip_remote_tls_verify: bool,
     #[zeroize(skip)]
     pub websocket: Option<crate::ws::Config>,
-    #[zeroize(skip)]
     pub webrtc: Option<crate::webrtc::Config>,
     #[zeroize(skip)]
     pub settings: Option<serde_json::Value>,

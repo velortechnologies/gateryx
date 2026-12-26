@@ -56,7 +56,7 @@ compress = true
 #strict = true
 
 # Optional WebRTC relay for JSON signaling over authenticated same-origin WSS.
-# Requires global [webrtc], a database and an isolated, trusted backend. Use verified HTTPS
+# Requires global [webrtc] and an isolated, trusted backend. Use verified HTTPS
 # upstream. Do not expose alternate signaling or direct media paths to clients.
 # One bundled IPv4 ICE session per socket; reconnect to renegotiate.
 #[webrtc]

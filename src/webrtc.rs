@@ -14,21 +14,29 @@ use stun::{
 };
 use tokio::{net::UdpSocket, time::Instant};
 use tokio_tungstenite::tungstenite::Message;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-#[derive(Clone, Deserialize)]
+// Keep the TOML IPv4 syntax but store octets that implement Zeroize.
+fn ipv4<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u8; 4], D::Error> {
+    Ok(Ipv4Addr::deserialize(d)?.octets())
+}
+
+#[derive(Clone, Deserialize, Zeroize, ZeroizeOnDrop)]
 #[serde(deny_unknown_fields)]
 pub struct Pool {
-    pub bind: Ipv4Addr,
-    pub public: Ipv4Addr,
+    #[serde(deserialize_with = "ipv4")]
+    pub bind: [u8; 4],
+    #[serde(deserialize_with = "ipv4")]
+    pub public: [u8; 4],
     pub ports: [u16; 2],
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Zeroize, ZeroizeOnDrop)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub path: String,
-    pub backend: Ipv4Addr,
+    #[serde(deserialize_with = "ipv4")]
+    pub backend: [u8; 4],
     pub backend_ports: [u16; 2],
     pub bytes_per_second: u32,
 }
@@ -47,8 +55,8 @@ fn valid_ports([lo, hi]: [u16; 2]) -> bool {
 
 impl Pool {
     pub fn valid(&self) -> bool {
-        (self.bind.is_unspecified() || unicast(self.bind))
-            && unicast(self.public)
+        (self.bind == [0; 4] || unicast(self.bind.into()))
+            && unicast(self.public.into())
             && valid_ports(self.ports)
             && self.ports[1] - self.ports[0] < 1024
     }
@@ -58,7 +66,7 @@ impl Config {
     pub fn valid(&self) -> bool {
         self.path.starts_with('/')
             && !self.path.contains(['?', '#', '%'])
-            && unicast(self.backend)
+            && unicast(self.backend.into())
             && valid_ports(self.backend_ports)
             && self.bytes_per_second > 0
     }
@@ -84,25 +92,26 @@ impl Relay {
         if !pool.valid() || !config.valid() || !client_ip.is_ipv4() {
             return Err(invalid());
         }
+        let bind = Ipv4Addr::from(pool.bind);
         // A wildcard listener needs a concrete ICE address on the backend route.
-        let local = if pool.bind.is_unspecified() {
-            let route = UdpSocket::bind((pool.bind, 0)).await?;
+        let local = if bind.is_unspecified() {
+            let route = UdpSocket::bind((bind, 0)).await?;
             route
-                .connect((config.backend, config.backend_ports[0]))
+                .connect((Ipv4Addr::from(config.backend), config.backend_ports[0]))
                 .await?;
             let IpAddr::V4(ip) = route.local_addr()?.ip() else {
                 return Err(invalid());
             };
             ip
         } else {
-            pool.bind
+            bind
         };
         let [lo, hi] = pool.ports;
         for port in lo..=hi {
-            if let Ok(socket) = UdpSocket::bind((pool.bind, port)).await {
+            if let Ok(socket) = UdpSocket::bind((bind, port)).await {
                 return Ok(Self {
                     socket,
-                    public: pool.public,
+                    public: pool.public.into(),
                     local,
                     port,
                     client_ip,
@@ -133,7 +142,9 @@ impl Relay {
         let port = fields.next()?.parse::<u16>().ok()?;
         let ip = if server {
             let [lo, hi] = self.config.backend_ports;
-            if host.parse::<Ipv4Addr>().ok()? != self.config.backend || !(lo..=hi).contains(&port) {
+            if host.parse::<Ipv4Addr>().ok()? != Ipv4Addr::from(self.config.backend)
+                || !(lo..=hi).contains(&port)
+            {
                 return None;
             }
             let peer = SocketAddr::from((self.config.backend, port));

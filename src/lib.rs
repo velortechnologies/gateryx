@@ -69,7 +69,6 @@ pub struct Config {
     #[serde(default = "ws::Config::default")]
     #[zeroize(skip)]
     pub websocket_default: ws::Config,
-    #[zeroize(skip)]
     pub webrtc: Option<webrtc::Pool>,
     pub admin: Option<admin::Config>,
     #[serde(default)]
