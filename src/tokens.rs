@@ -111,6 +111,7 @@ pub struct Claims {
 impl Claims {
     pub fn to_view(&self) -> ClaimsView {
         ClaimsView {
+            jti: self.jti.clone(),
             sub: self.sub.clone(),
             iat: Timestamp::from_secs(self.iat),
             exp: Timestamp::from_secs(self.exp),
@@ -122,6 +123,7 @@ impl Claims {
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct ClaimsView {
+    pub jti: String,
     pub sub: String,
     pub iat: Timestamp,
     pub exp: Timestamp,
@@ -408,7 +410,11 @@ impl Factory {
             return ValidationResponse::Invalid;
         }
         match storage
-            .is_token_revoked(&token.claims.sub, Timestamp::from_secs(token.claims.iat))
+            .is_token_revoked(
+                &token.claims.sub,
+                Timestamp::from_secs(token.claims.iat),
+                &token.claims.jti,
+            )
             .await
         {
             Ok(true) => {

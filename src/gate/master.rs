@@ -527,7 +527,7 @@ impl RpcHandlers for MasterHandlers {
                 let res = self
                     .context
                     .storage
-                    .is_token_revoked(&cv.sub, cv.iat)
+                    .is_token_revoked(&cv.sub, cv.iat, &cv.jti)
                     .await?;
                 Ok(Some(pack(res)?))
             }
@@ -657,7 +657,7 @@ impl RpcHandlers for MasterHandlers {
                     Err(Error::failed("Authenticator not configured").into())
                 }
             }
-            "a.inv" => {
+            method @ ("a.inv" | "a.logout") => {
                 let (token_str, remote_ip): (String, IpAddr) = event.unpack_payload()?;
                 let Some(token_factory) = &self.context.token_factory else {
                     return Err(RpcError::method(None));
@@ -668,7 +668,11 @@ impl RpcHandlers for MasterHandlers {
                 else {
                     return Err(Error::access("Invalid token").into());
                 };
-                self.context.storage.invalidate(&claims.sub).await?;
+                if method == "a.logout" {
+                    self.context.storage.logout(&claims.jti, claims.exp).await?;
+                } else {
+                    self.context.storage.invalidate(&claims.sub).await?;
+                }
                 Ok(Some(pack(true)?))
             }
             "!" => {

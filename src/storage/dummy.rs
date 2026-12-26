@@ -17,7 +17,11 @@ impl super::Storage for Storage {
         Ok(())
     }
 
-    async fn is_token_revoked(&self, _sub: &str, _t_issued: Timestamp) -> Result<bool> {
+    async fn logout(&self, _jti: &str, _expires: Timestamp) -> Result<()> {
+        warn!("No persistent storage for session logout");
+        Ok(())
+    }
+    async fn is_token_revoked(&self, _sub: &str, _t_issued: Timestamp, _jti: &str) -> Result<bool> {
         Ok(false)
     }
 

@@ -45,7 +45,8 @@ pub trait Storage: Send + Sync {
 
     async fn invalidate(&self, sub: &str) -> Result<()>;
 
-    async fn is_token_revoked(&self, sub: &str, t_issued: Timestamp) -> Result<bool>;
+    async fn logout(&self, jti: &str, expires: Timestamp) -> Result<()>;
+    async fn is_token_revoked(&self, sub: &str, t_issued: Timestamp, jti: &str) -> Result<bool>;
 
     async fn lookup_passkey(&self, cred_id: &[u8]) -> Result<Option<(String, Passkey)>>;
 
